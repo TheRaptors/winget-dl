@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -147,14 +147,26 @@ func ParseLatestVersion(out string) string {
 }
 
 // ParseDownloaded 从 `winget download` 输出中提取 `Installer downloaded: <path>` 的文件名。
+// 同时兼容 `\` 与 `/` 分隔符，并拒绝绝对路径及包含 `..` 的路径穿越。
 func ParseDownloaded(out string) []string {
 	var files []string
 	for _, m := range downloadedRe.FindAllStringSubmatch(normalize(out), -1) {
-		f := strings.TrimSpace(m[1])
-		f = strings.TrimPrefix(f, `.\`)
-		f = strings.TrimPrefix(f, "./")
-		f = filepath.ToSlash(filepath.Clean(filepath.FromSlash(f)))
-		if f == "" || f == "." || f == ".." || strings.HasPrefix(f, "../") || filepath.IsAbs(filepath.FromSlash(f)) {
+		f := strings.ReplaceAll(strings.TrimSpace(m[1]), `\`, `/`)
+		if f == "" || strings.HasPrefix(f, "/") || (len(f) >= 2 && f[1] == ':') {
+			continue
+		}
+		bad := false
+		for _, seg := range strings.Split(f, "/") {
+			if seg == ".." {
+				bad = true
+				break
+			}
+		}
+		if bad {
+			continue
+		}
+		f = path.Clean(f)
+		if f == "." || f == ".." {
 			continue
 		}
 		files = append(files, f)
